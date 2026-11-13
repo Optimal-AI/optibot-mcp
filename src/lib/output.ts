@@ -309,7 +309,7 @@ export function formatAgentReview(response: AgentReviewResponse): string {
         // does NOT loop on its own. The host re-calls `review_agent`, passing
         // the missing files back through the `relatedPaths` input.
         const pathsLiteral = missing.map(f => JSON.stringify(f)).join(', ');
-        lines.push(`To let the reviewer see these, call \`review_agent\` again with ${inlineCode(`relatedPaths: [${pathsLiteral}]`)}. Each re-run spends one review from your quota.`);
+        lines.push(`To let the reviewer see these, call \`review_agent\` again with ${inlineCode(`relatedPaths: [${pathsLiteral}]`)}. Each re-run counts as one more review.`);
     }
 
     if (hasReviewQuota(response.reviewCount)) {
@@ -342,6 +342,11 @@ export function formatError(error: unknown): string {
                 : `Your organization has used all ${limit} code reviews included in your trial.`
             : 'Your organization has reached its trial review limit.';
         return `Trial review limit reached. ${detail} Upgrade to keep reviewing: ${upgradeUrl}`;
+    }
+    if (code === 'REVIEW_BALANCE_TOO_LOW') {
+        // Draft wording, not yet approved. Keep the text in this one place.
+        const topUpUrl = sanitizeServerText((err?.data as { topUpUrl?: string }).topUpUrl || 'https://agents.getoptimal.ai/dashboard/billing');
+        return `Review not started. Your organization has used all of its monthly deep reviews, and its Agent Credits balance is too low to pay for this review. Add Agent Credits: ${topUpUrl}`;
     }
     if (code === 'MAX_REVIEW_LIMIT_REACHED') {
         const limit = (err?.data as { limit?: number }).limit;

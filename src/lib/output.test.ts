@@ -216,6 +216,26 @@ describe('formatError', () => {
         expect(msg).toContain('upgrade');
     });
 
+    it('returns the balance-too-low text for REVIEW_BALANCE_TOO_LOW', () => {
+        const msg = formatError({
+            status: 402,
+            data: { code: 'REVIEW_BALANCE_TOO_LOW', topUpUrl: 'https://agents.getoptimal.ai/dashboard/billing?x=1' },
+        });
+        expect(msg).toBe(
+            'Review not started. Your organization has used all of its monthly deep reviews, and its Agent Credits balance is too low to pay for this review. Add Agent Credits: https://agents.getoptimal.ai/dashboard/billing?x=1',
+        );
+    });
+
+    it('falls back to the default top-up URL when the response has none', () => {
+        const msg = formatError({ status: 402, data: { code: 'REVIEW_BALANCE_TOO_LOW' } });
+        expect(msg).toContain('Add Agent Credits: https://agents.getoptimal.ai/dashboard/billing');
+    });
+
+    it('keeps the plan message for a 402 without the code', () => {
+        const msg = formatError({ status: 402, data: { error: 'x' } });
+        expect(msg).toBe('Your plan does not include code reviews. Please upgrade.');
+    });
+
     it('returns generic error message for unknown status', () => {
         const msg = formatError({ status: 500, message: 'Server error' });
         expect(msg).toContain('Server error');
