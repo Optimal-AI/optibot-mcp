@@ -5,6 +5,7 @@ import {
     AgentReviewFinding,
     FindingSeverity,
 } from '../types.js';
+import { getApiBaseUrl } from './apiConfig.js';
 
 const FILE_COMMENT_REGEX = /---start-file-comment---(.+?)-\/-(\d+)-\/-(\d+)---\n([\s\S]*?)(?:\n---end-file-comment---|$)/g;
 
@@ -13,6 +14,37 @@ const CONTROL_CHARS_REGEX = /\x1b\[[0-9;]*[a-zA-Z]|\x1b\][^\x07]*\x07|[\x00-\x08
 
 export function sanitizeServerText(text: string): string {
     return text.replace(CONTROL_CHARS_REGEX, '');
+}
+
+const DEFAULT_TOP_UP_URL = 'https://agents.getoptimal.ai/dashboard/organization-settings?tab=billing';
+const PRODUCT_HOST = 'agents.getoptimal.ai';
+// eslint-disable-next-line no-control-regex
+const LINK_CONTROL_CHARS_REGEX = /[\r\t\x80-\x9f]/g;
+
+/**
+ * Returns the link shown next to "Add Agent Credits". The server supplies a
+ * link, but it is shown only when it is an https link without credentials on
+ * the product host or the host of the configured API base URL. Anything else
+ * is replaced with the default billing page.
+ */
+export function resolveTopUpUrl(raw: unknown): string {
+    if (typeof raw !== 'string') return DEFAULT_TOP_UP_URL;
+    const cleaned = sanitizeServerText(raw).replace(LINK_CONTROL_CHARS_REGEX, '');
+    const allowedHosts = new Set([PRODUCT_HOST]);
+    try {
+        allowedHosts.add(new URL(getApiBaseUrl()).host);
+    } catch {
+        // An invalid configured API URL leaves only the product host allowed.
+    }
+    try {
+        const parsed = new URL(cleaned);
+        if (parsed.protocol === 'https:' && allowedHosts.has(parsed.host) && !parsed.username && !parsed.password) {
+            return parsed.toString();
+        }
+    } catch {
+        // An unparseable link falls through to the default.
+    }
+    return DEFAULT_TOP_UP_URL;
 }
 
 export function formatResetTime(resetAt: string): string {
@@ -344,8 +376,8 @@ export function formatError(error: unknown): string {
         return `Trial review limit reached. ${detail} Upgrade to keep reviewing: ${upgradeUrl}`;
     }
     if (code === 'REVIEW_BALANCE_TOO_LOW') {
-        // Draft wording, not yet approved. Keep the text in this one place.
-        const topUpUrl = sanitizeServerText((err?.data as { topUpUrl?: string }).topUpUrl || 'https://agents.getoptimal.ai/dashboard/billing');
+        // Keep the text in this one place.
+        const topUpUrl = resolveTopUpUrl((err?.data as { topUpUrl?: unknown }).topUpUrl);
         return `Review not started. Your organization has used all of its monthly deep reviews, and its Agent Credits balance is too low to pay for this review. Add Agent Credits: ${topUpUrl}`;
     }
     if (code === 'MAX_REVIEW_LIMIT_REACHED') {
