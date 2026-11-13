@@ -309,7 +309,7 @@ export function formatAgentReview(response: AgentReviewResponse): string {
         // does NOT loop on its own. The host re-calls `review_agent`, passing
         // the missing files back through the `relatedPaths` input.
         const pathsLiteral = missing.map(f => JSON.stringify(f)).join(', ');
-        lines.push(`To let the reviewer see these, call \`review_agent\` again with ${inlineCode(`relatedPaths: [${pathsLiteral}]`)}. Each re-run counts as one more review.`);
+        lines.push(`To let the reviewer see these, call \`review_agent\` again with ${inlineCode(`relatedPaths: [${pathsLiteral}]`)}. This counts as one more review.`);
     }
 
     if (hasReviewQuota(response.reviewCount)) {

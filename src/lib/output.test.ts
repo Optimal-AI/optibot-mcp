@@ -600,6 +600,8 @@ describe('formatAgentReview', () => {
         const out = formatAgentReview(makeResponse({ missingContext: ['src/db.ts', 'src/user.ts'] }));
         expect(out).toContain('call `review_agent` again with');
         expect(out).toContain('relatedPaths: ["src/db.ts", "src/user.ts"]');
+        expect(out).toContain('This counts as one more review.');
+        expect(out).not.toContain('quota');
     });
 
     it('renders the review count footer', () => {
