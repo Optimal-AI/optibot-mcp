@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { sanitizeServerText, parseFileComments, formatReview, formatAgentReview, formatResetTime, formatError, hasReviewQuota, sanitizeAgentReviewResponse } from './output.js';
+import { sanitizeServerText, parseFileComments, formatReview, formatAgentReview, formatResetTime, formatError, errorStructuredContent, hasReviewQuota, sanitizeAgentReviewResponse } from './output.js';
 import { AgentReviewResponse, AgentReviewFinding } from '../types.js';
 
 describe('sanitizeServerText', () => {
@@ -692,5 +692,21 @@ describe('formatAgentReview', () => {
         expect(out).toMatch(/Blocker\s+\S+\s+\d+%\s+1\/4/);
         expect(out).toMatch(/Warning\s+\S+\s+\d+%\s+2\/4/);
         expect(out).toMatch(/Nit\s+\S+\s+\d+%\s+1\/4/);
+    });
+});
+
+describe('errorStructuredContent', () => {
+    it('returns the status and the code', () => {
+        expect(errorStructuredContent({ status: 429, data: { code: 'MAX_REVIEW_LIMIT_REACHED', limit: 5, message: 'x' } }))
+            .toEqual({ status: 429, code: 'MAX_REVIEW_LIMIT_REACHED' });
+    });
+    it('returns only the field that is present', () => {
+        expect(errorStructuredContent({ status: 500 })).toEqual({ status: 500 });
+        expect(errorStructuredContent({ data: { code: 'SOME_CODE' } })).toEqual({ code: 'SOME_CODE' });
+    });
+    it('returns undefined when neither is present or usable', () => {
+        expect(errorStructuredContent(new Error('x'))).toBeUndefined();
+        expect(errorStructuredContent(null)).toBeUndefined();
+        expect(errorStructuredContent({ status: '402', data: { code: 'has spaces\x1b[31m' } })).toBeUndefined();
     });
 });

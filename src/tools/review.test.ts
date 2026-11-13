@@ -79,6 +79,7 @@ vi.mock('../lib/output.js', async (importOriginal) => {
         formatError: (...args: any[]) => mockFormatError(...args),
         hasReviewQuota: actual.hasReviewQuota,
         sanitizeServerText: actual.sanitizeServerText,
+        errorStructuredContent: actual.errorStructuredContent,
         sanitizeAgentReviewResponse: actual.sanitizeAgentReviewResponse,
     };
 });
@@ -902,6 +903,55 @@ describe('review tools', () => {
             const result = await handler({ file_path: '../../etc/passwd' }, mockExtra);
 
             expect(result.isError).toBe(true);
+        });
+    });
+
+    describe('structured error results', () => {
+        const apiError = () => Object.assign(new Error('refused'), {
+            status: 402,
+            data: { code: 'REVIEW_BALANCE_TOO_LOW', message: 'Balance is $1.20, needs $4.00', topUpUrl: 'https://agents.getoptimal.ai/x' },
+        });
+
+        beforeEach(() => {
+            mockReadConfig.mockResolvedValue({ apiKey: 'key' });
+            mockGetRepoRoot.mockResolvedValue('/repo');
+            mockGetRepoName.mockResolvedValue('my-repo');
+            mockGetDiffHead.mockResolvedValue('diff');
+            mockGetDiffBranch.mockResolvedValue('diff');
+            mockCheckMergeConflicts.mockResolvedValue(false);
+            mockDetectBaseBranch.mockResolvedValue('origin/main');
+            mockReadDiffFile.mockResolvedValue('patch');
+            mockGetChangedFiles.mockResolvedValue([]);
+            mockGetFileContents.mockResolvedValue({});
+            mockApiReview.mockRejectedValue(apiError());
+            mockFormatError.mockReturnValue('error text');
+        });
+
+        for (const [name, args] of [
+            ['review_local_changes', []],
+            ['review_branch', [{}]],
+            ['review_diff_file', [{ file_path: 'a.patch' }]],
+        ] as const) {
+            it(`${name} returns only the status and code beside the text`, async () => {
+                const result: any = await registeredTools.get(name)!(...args, mockExtra);
+                expect(result.isError).toBe(true);
+                expect(result.content[0].text).toBe('error text');
+                expect(result.structuredContent).toEqual({ status: 402, code: 'REVIEW_BALANCE_TOO_LOW' });
+            });
+
+            it(`${name} omits structuredContent when the error has neither field`, async () => {
+                mockApiReview.mockRejectedValue(new Error('network down'));
+                const result: any = await registeredTools.get(name)!(...args, mockExtra);
+                expect(result.isError).toBe(true);
+                expect(result.structuredContent).toBeUndefined();
+            });
+        }
+
+        it('review_agent keeps a text-only error because its output schema would reject the fields', async () => {
+            mockApiSubmitAgentReview.mockRejectedValue(apiError());
+            const result: any = await registeredTools.get('review_agent')!({}, mockExtra);
+            expect(result.isError).toBe(true);
+            expect(result.structuredContent).toBeUndefined();
         });
     });
 

@@ -47,6 +47,20 @@ export function resolveTopUpUrl(raw: unknown): string {
     return DEFAULT_TOP_UP_URL;
 }
 
+/**
+ * The machine-readable part of an API error: the HTTP status and the error
+ * code, and nothing else. Returns undefined when the error carries neither, so
+ * the caller can leave structuredContent off.
+ */
+export function errorStructuredContent(error: unknown): { status?: number; code?: string } | undefined {
+    const err = error as { status?: unknown; data?: { code?: unknown } } | null | undefined;
+    const out: { status?: number; code?: string } = {};
+    if (typeof err?.status === 'number' && Number.isFinite(err.status)) out.status = err.status;
+    const code = err?.data?.code;
+    if (typeof code === 'string' && /^[A-Za-z0-9_]{1,64}$/.test(code)) out.code = code;
+    return out.status === undefined && out.code === undefined ? undefined : out;
+}
+
 export function formatResetTime(resetAt: string): string {
     try {
         const resetDate = new Date(resetAt);

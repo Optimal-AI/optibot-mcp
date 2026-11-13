@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { readConfig } from '../lib/config.js';
 import * as git from '../lib/git.js';
 import { ApiClient } from '../lib/api.js';
-import { formatReview, formatAgentReview, formatError, hasReviewQuota, sanitizeServerText, sanitizeAgentReviewResponse } from '../lib/output.js';
+import { formatReview, formatAgentReview, formatError, errorStructuredContent, hasReviewQuota, sanitizeServerText, sanitizeAgentReviewResponse } from '../lib/output.js';
 import { ReviewProgressService, ReviewProgressEvent } from '../lib/reviewProgress.js';
 import { safeSendLog, ToolExtraLike } from '../lib/notify.js';
 import { waitForAgentReviewResult } from '../lib/agentReviewPolling.js';
@@ -207,7 +207,12 @@ export function registerReviewTools(server: McpServer): void {
                     progressService.endSession();
                 }
             } catch (err) {
-                return { content: [{ type: 'text' as const, text: formatError(err) }], isError: true };
+                const structured = errorStructuredContent(err);
+                return {
+                    content: [{ type: 'text' as const, text: formatError(err) }],
+                    ...(structured ? { structuredContent: structured } : {}),
+                    isError: true,
+                };
             }
         }
     );
@@ -432,7 +437,12 @@ export function registerReviewTools(server: McpServer): void {
                     progressService.endSession();
                 }
             } catch (err) {
-                return { content: [{ type: 'text' as const, text: formatError(err) }], isError: true };
+                const structured = errorStructuredContent(err);
+                return {
+                    content: [{ type: 'text' as const, text: formatError(err) }],
+                    ...(structured ? { structuredContent: structured } : {}),
+                    isError: true,
+                };
             }
         }
     );
@@ -466,7 +476,12 @@ export function registerReviewTools(server: McpServer): void {
                     progressService.endSession();
                 }
             } catch (err) {
-                return { content: [{ type: 'text' as const, text: formatError(err) }], isError: true };
+                const structured = errorStructuredContent(err);
+                return {
+                    content: [{ type: 'text' as const, text: formatError(err) }],
+                    ...(structured ? { structuredContent: structured } : {}),
+                    isError: true,
+                };
             }
         }
     );
