@@ -222,13 +222,13 @@ describe('formatError', () => {
             data: { code: 'REVIEW_BALANCE_TOO_LOW', topUpUrl: 'https://agents.getoptimal.ai/dashboard/billing?x=1' },
         });
         expect(msg).toBe(
-            'Review not started. Your organization has used all of its monthly deep reviews, and its Agent Credits balance is too low to pay for this review. Add Agent Credits: https://agents.getoptimal.ai/dashboard/billing?x=1',
+            'Review not started. You reached the limit of reviews included in your plan. Add Agent Credits to continue or contact billing. https://agents.getoptimal.ai/dashboard/billing?x=1',
         );
     });
 
     it('falls back to the default top-up URL when the response has none', () => {
         const msg = formatError({ status: 402, data: { code: 'REVIEW_BALANCE_TOO_LOW' } });
-        expect(msg).toContain('Add Agent Credits: https://agents.getoptimal.ai/dashboard/organization-settings?tab=billing');
+        expect(msg).toContain('Add Agent Credits to continue or contact billing. https://agents.getoptimal.ai/dashboard/organization-settings?tab=billing');
     });
 
     describe('top-up link validation', () => {
@@ -237,16 +237,16 @@ describe('formatError', () => {
             formatError({ status: 402, data: { code: 'REVIEW_BALANCE_TOO_LOW', topUpUrl } });
 
         it('prints a valid https link on the product host', () => {
-            expect(msgFor(DEFAULT)).toContain(`Add Agent Credits: ${DEFAULT}`);
+            expect(msgFor(DEFAULT)).toContain(`Add Agent Credits to continue or contact billing. ${DEFAULT}`);
         });
         it('replaces an http link with the default', () => {
             const msg = msgFor('http://agents.getoptimal.ai/dashboard/organization-settings?tab=billing');
-            expect(msg).toContain(`Add Agent Credits: ${DEFAULT}`);
+            expect(msg).toContain(`Add Agent Credits to continue or contact billing. ${DEFAULT}`);
             expect(msg).not.toContain('http://');
         });
         it('replaces a link on another host with the default', () => {
             const msg = msgFor('https://evil.example/pay');
-            expect(msg).toContain(`Add Agent Credits: ${DEFAULT}`);
+            expect(msg).toContain(`Add Agent Credits to continue or contact billing. ${DEFAULT}`);
             expect(msg).not.toContain('evil.example');
         });
         it('replaces a link with an embedded carriage return', () => {
@@ -260,19 +260,19 @@ describe('formatError', () => {
         });
         it('replaces a link with credentials', () => {
             const msg = msgFor('https://user:pw@agents.getoptimal.ai/dashboard');
-            expect(msg).toContain(`Add Agent Credits: ${DEFAULT}`);
+            expect(msg).toContain(`Add Agent Credits to continue or contact billing. ${DEFAULT}`);
             expect(msg).not.toContain('user:pw');
         });
         it('replaces garbage and non-strings with the default', () => {
-            expect(msgFor('not a url')).toContain(`Add Agent Credits: ${DEFAULT}`);
-            expect(msgFor(42)).toContain(`Add Agent Credits: ${DEFAULT}`);
+            expect(msgFor('not a url')).toContain(`Add Agent Credits to continue or contact billing. ${DEFAULT}`);
+            expect(msgFor(42)).toContain(`Add Agent Credits to continue or contact billing. ${DEFAULT}`);
         });
         it('accepts the host of a configured API base URL', () => {
             const prev = process.env.OPTIBOT_API_URL;
             process.env.OPTIBOT_API_URL = 'https://dev.agents.getoptimal.ai';
             try {
                 expect(msgFor('https://dev.agents.getoptimal.ai/dashboard/organization-settings?tab=billing'))
-                    .toContain('Add Agent Credits: https://dev.agents.getoptimal.ai/dashboard/organization-settings?tab=billing');
+                    .toContain('Add Agent Credits to continue or contact billing. https://dev.agents.getoptimal.ai/dashboard/organization-settings?tab=billing');
             } finally {
                 if (prev === undefined) delete process.env.OPTIBOT_API_URL; else process.env.OPTIBOT_API_URL = prev;
             }
@@ -281,7 +281,7 @@ describe('formatError', () => {
             const prev = process.env.OPTIBOT_API_URL;
             process.env.OPTIBOT_API_URL = 'not a url';
             try {
-                expect(msgFor(DEFAULT)).toContain(`Add Agent Credits: ${DEFAULT}`);
+                expect(msgFor(DEFAULT)).toContain(`Add Agent Credits to continue or contact billing. ${DEFAULT}`);
             } finally {
                 if (prev === undefined) delete process.env.OPTIBOT_API_URL; else process.env.OPTIBOT_API_URL = prev;
             }

@@ -392,7 +392,7 @@ export function formatError(error: unknown): string {
     if (code === 'REVIEW_BALANCE_TOO_LOW') {
         // Keep the text in this one place.
         const topUpUrl = resolveTopUpUrl((err?.data as { topUpUrl?: unknown }).topUpUrl);
-        return `Review not started. Your organization has used all of its monthly deep reviews, and its Agent Credits balance is too low to pay for this review. Add Agent Credits: ${topUpUrl}`;
+        return `Review not started. You reached the limit of reviews included in your plan. Add Agent Credits to continue or contact billing. ${topUpUrl}`;
     }
     if (code === 'MAX_REVIEW_LIMIT_REACHED') {
         const limit = (err?.data as { limit?: number }).limit;
