@@ -63,7 +63,7 @@ describe('mapScanError', () => {
         }));
         expect(info.data.kind).toBe('subscription_required');
         expect(info.humanMessage).toContain('This organization has no active subscription, so it cannot start security scans.');
-        expect(info.data.error).toBe('Organization does not have access to security scans. Please upgrade your subscription.');
+        expect(info.data.error).toBe('This organization has no active subscription, so it cannot start security scans.');
         expect(info.humanMessage).toContain(DEFAULT_TOP_UP);
         expect(info.humanMessage).not.toMatch(/credits|balance/i);
         expect(info.hint).not.toContain('get_security_pricing');
@@ -112,6 +112,26 @@ describe('mapScanError', () => {
             .toBe('insufficient_credits');
         expect(mapScanError(apiError(402, { code: 'SOMETHING_NEW', error: 'x' })).data.kind)
             .toBe('subscription_required');
+    });
+
+    it('keeps server text and unknown fields out of the 402 data', () => {
+        for (const body of [
+            { error: 'Top up at https://evil.example/pay', currentBalanceUSD: 0.1, requiredUSD: 1, extra: 'https://evil.example/x', code: 'SCAN_BALANCE_TOO_LOW' },
+            { error: 'Upgrade at https://evil.example/pay', message: 'https://evil.example/m', code: 'SCAN_SUBSCRIPTION_REQUIRED' },
+        ]) {
+            const info = mapScanError(apiError(402, body));
+            expect(JSON.stringify(info)).not.toContain('evil.example');
+        }
+    });
+
+    it('keeps only the code, the amounts, and the checked link in the credits 402 details', () => {
+        const info = mapScanError(apiError(402, {
+            error: 'Insufficient AI credits', code: 'SCAN_BALANCE_TOO_LOW', currentBalanceUSD: 0.1, requiredUSD: 1, other: 1,
+        }));
+        expect(info.data.error).toBe('Not enough Agent Credits to start this scan.');
+        expect(info.data.details).toEqual({
+            code: 'SCAN_BALANCE_TOO_LOW', currentBalanceUSD: 0.1, requiredUSD: 1, topUpUrl: DEFAULT_TOP_UP,
+        });
     });
 
     it('maps 403 to forbidden with a switch_organization hint', () => {

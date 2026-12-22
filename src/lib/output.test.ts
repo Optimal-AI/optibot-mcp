@@ -258,6 +258,20 @@ describe('formatError', () => {
             const msg = msgFor('https://agents.getoptimal.ai/da\tsh\u009bboard');
             expect(msg).not.toMatch(/[\t\r\u0080-\u009f]/);
         });
+        it('replaces a link with Markdown link delimiters', () => {
+            for (const raw of [
+                'https://agents.getoptimal.ai/x](https://evil.example)',
+                'https://agents.getoptimal.ai/[pay]',
+            ]) {
+                const msg = msgFor(raw);
+                expect(msg).toContain(`Add Agent Credits to continue or contact billing. ${DEFAULT}`);
+                expect(msg).not.toContain('evil.example');
+                expect(msg).not.toMatch(/[[\]()`]/);
+            }
+        });
+        it('never returns a backtick, which the URL parser encodes', () => {
+            expect(msgFor('https://agents.getoptimal.ai/a`b')).not.toContain('`');
+        });
         it('replaces a link with credentials', () => {
             const msg = msgFor('https://user:pw@agents.getoptimal.ai/dashboard');
             expect(msg).toContain(`Add Agent Credits to continue or contact billing. ${DEFAULT}`);

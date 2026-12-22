@@ -49,7 +49,9 @@ export function resolveTopUpUrl(raw: unknown): string {
     try {
         const parsed = new URL(cleaned);
         if (parsed.protocol === 'https:' && allowedHosts.has(parsed.host) && !parsed.username && !parsed.password) {
-            return parsed.toString();
+            const url = parsed.toString();
+            // A Markdown-rendering host could turn these into a link with another target.
+            if (!/[[\]()`]/.test(url)) return url;
         }
     } catch {
         // An unparseable link falls through to the default.
