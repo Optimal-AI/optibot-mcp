@@ -98,6 +98,8 @@ export function mapScanError(err: unknown, options: ScanErrorOptions = {}): Scan
         const balance = (data as { currentBalanceUSD?: unknown }).currentBalanceUSD;
         const required = (data as { requiredUSD?: unknown }).requiredUSD;
         const topUp = resolveTopUpUrl((data as { topUpUrl?: unknown }).topUpUrl);
+        // The details block is printed too, so it carries the checked link, not the server's.
+        const details402 = 'topUpUrl' in data ? { ...data, topUpUrl: topUp } : detailsBlock;
         if (scan402Kind(data) === 'subscription_required') {
             // The organization has no active or trialing subscription. Credits
             // would not help, so this names neither a balance nor a price.
@@ -108,7 +110,7 @@ export function mapScanError(err: unknown, options: ScanErrorOptions = {}): Scan
                     `  Billing: ${topUp}`,
                 ].join('\n'),
                 hint: 'Ask an organization owner to start a subscription on the billing page, then try again.',
-                data: { error: apiMessage, status, kind: 'subscription_required', details: detailsBlock },
+                data: { error: apiMessage, status, kind: 'subscription_required', details: details402 },
             };
         }
         const lines = ['Not enough Agent Credits to start this scan.'];
@@ -118,7 +120,7 @@ export function mapScanError(err: unknown, options: ScanErrorOptions = {}): Scan
         return {
             humanMessage: lines.join('\n'),
             hint: 'Scans are billed by token usage against a prepaid Agent Credits balance. Call `get_security_pricing` for tier costs.',
-            data: { error: apiMessage, status, kind: 'insufficient_credits', details: detailsBlock },
+            data: { error: apiMessage, status, kind: 'insufficient_credits', details: details402 },
         };
     }
 

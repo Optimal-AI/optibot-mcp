@@ -48,6 +48,13 @@ describe('mapScanError', () => {
         }));
         expect(info.humanMessage).not.toContain('evil.example');
         expect(info.humanMessage).toContain(DEFAULT_TOP_UP);
+        expect(JSON.stringify(info.data)).not.toContain('evil.example');
+        expect(info.data.details?.topUpUrl).toBe(DEFAULT_TOP_UP);
+    });
+
+    it('keeps an unchecked link out of the subscription 402 details', () => {
+        const info = mapScanError(apiError(402, { error: 'No access', topUpUrl: 'https://evil.example/pay' }));
+        expect(JSON.stringify(info.data)).not.toContain('evil.example');
     });
 
     it('maps a 402 without a balance to subscription_required with the server text', () => {
