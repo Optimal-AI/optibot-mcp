@@ -421,7 +421,7 @@ describe('scan tools', () => {
                 { repositoryId: 5 }, { sendNotification: () => {} },
             );
             expect(result.isError).toBe(true);
-            expect(result.content[0].text).toContain('Organization does not have access to security scans.');
+            expect(result.content[0].text).toContain('This organization has no active subscription, so it cannot start security scans.');
             expect(result.content[0].text).toContain('"kind": "subscription_required"');
             expect(result.content[0].text).not.toContain('Agent Credits');
         });

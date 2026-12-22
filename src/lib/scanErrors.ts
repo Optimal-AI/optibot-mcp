@@ -64,7 +64,9 @@ function scan402Kind(data: Record<string, unknown>): 'subscription_required' | '
 export function mapScanError(err: unknown, options: ScanErrorOptions = {}): ScanErrorInfo {
     const e = err as RawApiError;
     const status = typeof e?.status === 'number' ? e.status : null;
-    const data = e?.data ?? {};
+    // A body that is not an object (a string, a number) is treated as empty,
+    // so the property checks below cannot throw.
+    const data: Record<string, unknown> = e?.data !== null && typeof e?.data === 'object' ? e.data : {};
     // Backend-supplied strings flow into `humanMessage`, which lands in MCP
     // tool output and is read by the host LLM. Sanitize at the boundary so
     // ANSI escapes / control chars from a hostile or compromised backend
@@ -103,10 +105,10 @@ export function mapScanError(err: unknown, options: ScanErrorOptions = {}): Scan
         if (scan402Kind(data) === 'subscription_required') {
             // The organization has no active or trialing subscription. Credits
             // would not help, so this names neither a balance nor a price.
-            const hasServerText = typeof (data as { error?: unknown }).error === 'string' && apiMessage.trim() !== '';
+            // The message is the client's own text, so the only link in it is the checked one.
             return {
                 humanMessage: [
-                    hasServerText ? apiMessage : 'This organization has no active subscription, so it cannot start security scans.',
+                    'This organization has no active subscription, so it cannot start security scans.',
                     `  Billing: ${topUp}`,
                 ].join('\n'),
                 hint: 'Ask an organization owner to start a subscription on the billing page, then try again.',

@@ -57,15 +57,28 @@ describe('mapScanError', () => {
         expect(JSON.stringify(info.data)).not.toContain('evil.example');
     });
 
-    it('maps a 402 without a balance to subscription_required with the server text', () => {
+    it('maps a 402 without a balance to subscription_required with its own text', () => {
         const info = mapScanError(apiError(402, {
             error: 'Organization does not have access to security scans. Please upgrade your subscription.',
         }));
         expect(info.data.kind).toBe('subscription_required');
-        expect(info.humanMessage).toContain('Organization does not have access to security scans. Please upgrade your subscription.');
+        expect(info.humanMessage).toContain('This organization has no active subscription, so it cannot start security scans.');
+        expect(info.data.error).toBe('Organization does not have access to security scans. Please upgrade your subscription.');
         expect(info.humanMessage).toContain(DEFAULT_TOP_UP);
         expect(info.humanMessage).not.toMatch(/credits|balance/i);
         expect(info.hint).not.toContain('get_security_pricing');
+    });
+
+    it('keeps a link in the server text out of the subscription message', () => {
+        const info = mapScanError(apiError(402, { error: 'Upgrade at https://evil.example/pay' }));
+        expect(info.humanMessage).not.toContain('evil.example');
+    });
+
+    it('returns an error result for a 402 whose body is not an object', () => {
+        const err = Object.assign(new Error('Payment Required'), { status: 402, data: 'oops' });
+        const info = mapScanError(err);
+        expect(info.data.kind).toBe('subscription_required');
+        expect(info.data.status).toBe(402);
     });
 
     it('uses its own text for a subscription 402 whose body has no error string', () => {
