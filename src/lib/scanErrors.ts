@@ -48,7 +48,7 @@ function fmtUsd(n: unknown): string {
 }
 
 // Codes the backend may put on a scan 402 body. A body without a known code is
-// told apart by its shape: only the credits refusal carries a balance.
+// told apart by its shape: only the credits refusal carries a numeric balance.
 const SCAN_SUBSCRIPTION_CODES = new Set(['SCAN_SUBSCRIPTION_REQUIRED']);
 const SCAN_CREDITS_CODES = new Set(['SCAN_BALANCE_TOO_LOW']);
 
@@ -58,7 +58,7 @@ function scan402Kind(data: Record<string, unknown>): 'subscription_required' | '
         if (SCAN_SUBSCRIPTION_CODES.has(code)) return 'subscription_required';
         if (SCAN_CREDITS_CODES.has(code)) return 'insufficient_credits';
     }
-    return 'currentBalanceUSD' in data ? 'insufficient_credits' : 'subscription_required';
+    return typeof data.currentBalanceUSD === 'number' ? 'insufficient_credits' : 'subscription_required';
 }
 
 export function mapScanError(err: unknown, options: ScanErrorOptions = {}): ScanErrorInfo {

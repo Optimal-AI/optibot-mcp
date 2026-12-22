@@ -134,6 +134,11 @@ describe('mapScanError', () => {
         });
     });
 
+    it('reads a 402 with a non-numeric balance and no code as the subscription case', () => {
+        expect(mapScanError(apiError(402, { error: 'x', currentBalanceUSD: null })).data.kind).toBe('subscription_required');
+        expect(mapScanError(apiError(402, { error: 'x', currentBalanceUSD: '1.00' })).data.kind).toBe('subscription_required');
+    });
+
     it('maps 403 to forbidden with a switch_organization hint', () => {
         const info = mapScanError(apiError(403));
         expect(info.data.kind).toBe('forbidden');
