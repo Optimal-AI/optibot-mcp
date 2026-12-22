@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Added
+
+- The review tools explain a refusal for a low Agent Credits balance: "Review not started. You reached the limit of reviews included in your plan. Add Agent Credits to continue or contact billing.", with a link to the billing page. Before, the tools said the plan does not include code reviews.
+- The review tools other than `review_agent` return the error's HTTP status and code as structured content next to the error text.
+- `trigger_security_scan` returns `kind: "subscription_required"` when the organization has no active subscription, instead of an Agent Credits message with an unknown balance.
+
+### Changed
+
+- `review_agent` stops when its context step is refused for a low balance, so one refused review no longer counts as two.
+- Scan refusals say "Agent Credits" instead of "AI credits". A billing link the service sends is shown only when it is an https link on the Optibot host; otherwise the tools show the default billing page.
+- The missing-context resubmit line says "This counts as one more review."
+
 ## [1.7.0] - 2026-10-16
 
 ### Added
