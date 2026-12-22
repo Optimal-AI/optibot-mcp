@@ -185,10 +185,14 @@ Pass `scout: false` to skip the step.
 `review_agent` is a **thin, single-shot primitive** — it never loops to fetch more context on its own. When the response includes `missingContext` (files the reviewer needed but was not given), the output lists those paths and prints a call-to-action telling you to **re-call `review_agent` with those paths in `relatedPaths`**, for example:
 
 ```
-To let the reviewer see these, call `review_agent` again with `relatedPaths: ["src/db.ts", "src/user.ts"]`. Each re-run spends one review from your quota.
+To let the reviewer see these, call `review_agent` again with `relatedPaths: ["src/db.ts", "src/user.ts"]`. This counts as one more review.
 ```
 
-The host (which has an LLM) drives that resubmit — it reads the listed files and re-invokes the tool with `relatedPaths` — so the resubmit decision stays with the host, not buried inside the tool. Each re-run is a separate review and counts once against whatever ceiling applies to your organization.
+The host (which has an LLM) drives that resubmit — it reads the listed files and re-invokes the tool with `relatedPaths` — so the resubmit decision stays with the host, not buried inside the tool. Each re-run is a separate review and counts once against whatever ceiling applies to your organization. Past the reviews included in your plan, a review is paid from your organization's Agent Credits.
+
+##### When the balance is too low
+
+When your organization has used the reviews included in its plan and its Agent Credits balance cannot pay for another, every review tool returns an error result: "Review not started. You reached the limit of reviews included in your plan. Add Agent Credits to continue or contact billing." followed by a link to the billing page. The review is not run, so do not retry it until credits are added. If the refusal comes from the context step of `review_agent`, the tool stops there and does not send the review.
 
 ### Auth & status
 
@@ -235,6 +239,8 @@ The host (which has an LLM) drives that resubmit — it reads the listed files a
 | `list_scannable_repos` | Repositories available to scan in the active org |
 | `get_security_config` | Scheduled-scan configuration |
 | `update_security_config` | Update the scheduled-scan configuration (partial merge) |
+
+Scans are paid from your organization's Agent Credits. When a scan cannot start, `trigger_security_scan` returns an error result whose `kind` says why: `insufficient_credits` when the balance is too low (the result shows the balance, the amount the scan needs, and a link to add Agent Credits), or `subscription_required` when the organization has no active subscription (the result links to the billing page).
 
 ## Real-Time Progress
 

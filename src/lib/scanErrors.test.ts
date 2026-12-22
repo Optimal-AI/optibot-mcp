@@ -22,17 +22,121 @@ describe('mapScanError', () => {
         expect(info.hint).toContain('login');
     });
 
+    const DEFAULT_TOP_UP = 'https://agents.getoptimal.ai/dashboard/organization-settings?tab=billing';
+
     it('maps 402 to insufficient_credits and surfaces balance + required', () => {
         const info = mapScanError(apiError(402, {
-            error: 'Insufficient credits',
+            error: 'Insufficient AI credits',
             currentBalanceUSD: 0.25,
             requiredUSD: 2.00,
-            topUpUrl: 'https://example.com/top-up',
+            topUpUrl: 'https://agents.getoptimal.ai/dashboard/organization-settings?tab=billing',
         }));
         expect(info.data.kind).toBe('insufficient_credits');
+        expect(info.humanMessage).toContain('Not enough Agent Credits to start this scan.');
+        expect(info.humanMessage).not.toContain('AI credits');
         expect(info.humanMessage).toContain('$0.25');
         expect(info.humanMessage).toContain('$2.00');
-        expect(info.humanMessage).toContain('https://example.com/top-up');
+        expect(info.humanMessage).toContain(DEFAULT_TOP_UP);
+    });
+
+    it('replaces a 402 top-up link on another host with the default billing page', () => {
+        const info = mapScanError(apiError(402, {
+            error: 'Insufficient AI credits',
+            currentBalanceUSD: 0.25,
+            requiredUSD: 2.00,
+            topUpUrl: 'https://evil.example/pay',
+        }));
+        expect(info.humanMessage).not.toContain('evil.example');
+        expect(info.humanMessage).toContain(DEFAULT_TOP_UP);
+        expect(JSON.stringify(info.data)).not.toContain('evil.example');
+        expect(info.data.details?.topUpUrl).toBe(DEFAULT_TOP_UP);
+    });
+
+    it('keeps an unchecked link out of the subscription 402 details', () => {
+        const info = mapScanError(apiError(402, { error: 'No access', topUpUrl: 'https://evil.example/pay' }));
+        expect(JSON.stringify(info.data)).not.toContain('evil.example');
+    });
+
+    it('maps a 402 without a balance to subscription_required with its own text', () => {
+        const info = mapScanError(apiError(402, {
+            error: 'Organization does not have access to security scans. Please upgrade your subscription.',
+        }));
+        expect(info.data.kind).toBe('subscription_required');
+        expect(info.humanMessage).toContain('This organization has no active subscription, so it cannot start security scans.');
+        expect(info.data.error).toBe('This organization has no active subscription, so it cannot start security scans.');
+        expect(info.humanMessage).toContain(DEFAULT_TOP_UP);
+        expect(info.humanMessage).not.toMatch(/credits|balance/i);
+        expect(info.hint).not.toContain('get_security_pricing');
+    });
+
+    it('keeps a link in the server text out of the subscription message', () => {
+        const info = mapScanError(apiError(402, { error: 'Upgrade at https://evil.example/pay' }));
+        expect(info.humanMessage).not.toContain('evil.example');
+    });
+
+    it('returns an error result for a 402 whose body is not an object', () => {
+        const err = Object.assign(new Error('Payment Required'), { status: 402, data: 'oops' });
+        const info = mapScanError(err);
+        expect(info.data.kind).toBe('subscription_required');
+        expect(info.data.status).toBe(402);
+    });
+
+    it('uses its own text for a subscription 402 whose body has no error string', () => {
+        const info = mapScanError(apiError(402, {}));
+        expect(info.data.kind).toBe('subscription_required');
+        expect(info.humanMessage).toContain('This organization has no active subscription, so it cannot start security scans.');
+    });
+
+    it('strips control characters from the subscription 402 text', () => {
+        const info = mapScanError(apiError(402, { error: 'No access\x1b[31m to scans' }));
+        expect(info.humanMessage).not.toContain('\x1b');
+    });
+
+    it('uses the code to pick the subscription case when the body has one', () => {
+        const info = mapScanError(apiError(402, {
+            error: 'Organization does not have access to security scans. Please upgrade your subscription.',
+            code: 'SCAN_SUBSCRIPTION_REQUIRED',
+        }));
+        expect(info.data.kind).toBe('subscription_required');
+    });
+
+    it('uses the code to pick the credits case even without balance fields', () => {
+        const info = mapScanError(apiError(402, { error: 'Insufficient AI credits', code: 'SCAN_BALANCE_TOO_LOW' }));
+        expect(info.data.kind).toBe('insufficient_credits');
+        expect(info.humanMessage).toContain('Not enough Agent Credits to start this scan.');
+        expect(info.humanMessage).not.toContain('unknown');
+    });
+
+    it('falls back to the body shape when the code is not one it knows', () => {
+        expect(mapScanError(apiError(402, { code: 'SOMETHING_NEW', currentBalanceUSD: 1, requiredUSD: 2 })).data.kind)
+            .toBe('insufficient_credits');
+        expect(mapScanError(apiError(402, { code: 'SOMETHING_NEW', error: 'x' })).data.kind)
+            .toBe('subscription_required');
+    });
+
+    it('keeps server text and unknown fields out of the 402 data', () => {
+        for (const body of [
+            { error: 'Top up at https://evil.example/pay', currentBalanceUSD: 0.1, requiredUSD: 1, extra: 'https://evil.example/x', code: 'SCAN_BALANCE_TOO_LOW' },
+            { error: 'Upgrade at https://evil.example/pay', message: 'https://evil.example/m', code: 'SCAN_SUBSCRIPTION_REQUIRED' },
+        ]) {
+            const info = mapScanError(apiError(402, body));
+            expect(JSON.stringify(info)).not.toContain('evil.example');
+        }
+    });
+
+    it('keeps only the code, the amounts, and the checked link in the credits 402 details', () => {
+        const info = mapScanError(apiError(402, {
+            error: 'Insufficient AI credits', code: 'SCAN_BALANCE_TOO_LOW', currentBalanceUSD: 0.1, requiredUSD: 1, other: 1,
+        }));
+        expect(info.data.error).toBe('Not enough Agent Credits to start this scan.');
+        expect(info.data.details).toEqual({
+            code: 'SCAN_BALANCE_TOO_LOW', currentBalanceUSD: 0.1, requiredUSD: 1, topUpUrl: DEFAULT_TOP_UP,
+        });
+    });
+
+    it('reads a 402 with a non-numeric balance and no code as the subscription case', () => {
+        expect(mapScanError(apiError(402, { error: 'x', currentBalanceUSD: null })).data.kind).toBe('subscription_required');
+        expect(mapScanError(apiError(402, { error: 'x', currentBalanceUSD: '1.00' })).data.kind).toBe('subscription_required');
     });
 
     it('maps 403 to forbidden with a switch_organization hint', () => {
@@ -135,9 +239,9 @@ describe('formatScanErrorForTool', () => {
             error: 'Insufficient credits',
             currentBalanceUSD: 0,
             requiredUSD: 1,
-            topUpUrl: 'https://example.com/top-up\x1b[1m',
+            topUpUrl: 'https://agents.getoptimal.ai/top-up\x1b[1m',
         }));
-        expect(info.humanMessage).toContain('https://example.com/top-up');
+        expect(info.humanMessage).toContain('https://agents.getoptimal.ai/top-up');
         expect(info.humanMessage).not.toContain('\x1b');
     });
 });

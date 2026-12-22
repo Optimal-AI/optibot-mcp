@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { sanitizeServerText, parseFileComments, formatReview, formatAgentReview, formatResetTime, formatError, hasReviewQuota, sanitizeAgentReviewResponse } from './output.js';
+import { sanitizeServerText, parseFileComments, formatReview, formatAgentReview, formatResetTime, formatError, errorStructuredContent, isBalanceTooLowError, hasReviewQuota, sanitizeAgentReviewResponse } from './output.js';
 import { AgentReviewResponse, AgentReviewFinding } from '../types.js';
 
 describe('sanitizeServerText', () => {
@@ -214,6 +214,97 @@ describe('formatError', () => {
     it('returns upgrade message for status 402', () => {
         const msg = formatError({ status: 402 });
         expect(msg).toContain('upgrade');
+    });
+
+    it('returns the balance-too-low text for REVIEW_BALANCE_TOO_LOW', () => {
+        const msg = formatError({
+            status: 402,
+            data: { code: 'REVIEW_BALANCE_TOO_LOW', topUpUrl: 'https://agents.getoptimal.ai/dashboard/billing?x=1' },
+        });
+        expect(msg).toBe(
+            'Review not started. You reached the limit of reviews included in your plan. Add Agent Credits to continue or contact billing. https://agents.getoptimal.ai/dashboard/billing?x=1',
+        );
+    });
+
+    it('falls back to the default top-up URL when the response has none', () => {
+        const msg = formatError({ status: 402, data: { code: 'REVIEW_BALANCE_TOO_LOW' } });
+        expect(msg).toContain('Add Agent Credits to continue or contact billing. https://agents.getoptimal.ai/dashboard/organization-settings?tab=billing');
+    });
+
+    describe('top-up link validation', () => {
+        const DEFAULT = 'https://agents.getoptimal.ai/dashboard/organization-settings?tab=billing';
+        const msgFor = (topUpUrl: unknown) =>
+            formatError({ status: 402, data: { code: 'REVIEW_BALANCE_TOO_LOW', topUpUrl } });
+
+        it('prints a valid https link on the product host', () => {
+            expect(msgFor(DEFAULT)).toContain(`Add Agent Credits to continue or contact billing. ${DEFAULT}`);
+        });
+        it('replaces an http link with the default', () => {
+            const msg = msgFor('http://agents.getoptimal.ai/dashboard/organization-settings?tab=billing');
+            expect(msg).toContain(`Add Agent Credits to continue or contact billing. ${DEFAULT}`);
+            expect(msg).not.toContain('http://');
+        });
+        it('replaces a link on another host with the default', () => {
+            const msg = msgFor('https://evil.example/pay');
+            expect(msg).toContain(`Add Agent Credits to continue or contact billing. ${DEFAULT}`);
+            expect(msg).not.toContain('evil.example');
+        });
+        it('replaces a link with an embedded carriage return', () => {
+            const msg = msgFor('https://evil.example/\rhttps://agents.getoptimal.ai/x');
+            expect(msg).not.toContain('\r');
+            expect(msg).not.toContain('evil.example');
+        });
+        it('strips tabs and C1 control characters', () => {
+            const msg = msgFor('https://agents.getoptimal.ai/da\tsh\u009bboard');
+            expect(msg).not.toMatch(/[\t\r\u0080-\u009f]/);
+        });
+        it('replaces a link with Markdown link delimiters', () => {
+            for (const raw of [
+                'https://agents.getoptimal.ai/x](https://evil.example)',
+                'https://agents.getoptimal.ai/[pay]',
+            ]) {
+                const msg = msgFor(raw);
+                expect(msg).toContain(`Add Agent Credits to continue or contact billing. ${DEFAULT}`);
+                expect(msg).not.toContain('evil.example');
+                expect(msg).not.toMatch(/[[\]()`]/);
+            }
+        });
+        it('never returns a backtick, which the URL parser encodes', () => {
+            expect(msgFor('https://agents.getoptimal.ai/a`b')).not.toContain('`');
+        });
+        it('replaces a link with credentials', () => {
+            const msg = msgFor('https://user:pw@agents.getoptimal.ai/dashboard');
+            expect(msg).toContain(`Add Agent Credits to continue or contact billing. ${DEFAULT}`);
+            expect(msg).not.toContain('user:pw');
+        });
+        it('replaces garbage and non-strings with the default', () => {
+            expect(msgFor('not a url')).toContain(`Add Agent Credits to continue or contact billing. ${DEFAULT}`);
+            expect(msgFor(42)).toContain(`Add Agent Credits to continue or contact billing. ${DEFAULT}`);
+        });
+        it('accepts the host of a configured API base URL', () => {
+            const prev = process.env.OPTIBOT_API_URL;
+            process.env.OPTIBOT_API_URL = 'https://dev.agents.getoptimal.ai';
+            try {
+                expect(msgFor('https://dev.agents.getoptimal.ai/dashboard/organization-settings?tab=billing'))
+                    .toContain('Add Agent Credits to continue or contact billing. https://dev.agents.getoptimal.ai/dashboard/organization-settings?tab=billing');
+            } finally {
+                if (prev === undefined) delete process.env.OPTIBOT_API_URL; else process.env.OPTIBOT_API_URL = prev;
+            }
+        });
+        it('falls back to the default when the configured API URL is invalid', () => {
+            const prev = process.env.OPTIBOT_API_URL;
+            process.env.OPTIBOT_API_URL = 'not a url';
+            try {
+                expect(msgFor(DEFAULT)).toContain(`Add Agent Credits to continue or contact billing. ${DEFAULT}`);
+            } finally {
+                if (prev === undefined) delete process.env.OPTIBOT_API_URL; else process.env.OPTIBOT_API_URL = prev;
+            }
+        });
+    });
+
+    it('keeps the plan message for a 402 without the code', () => {
+        const msg = formatError({ status: 402, data: { error: 'x' } });
+        expect(msg).toBe('Your plan does not include code reviews. Please upgrade.');
     });
 
     it('returns generic error message for unknown status', () => {
@@ -580,6 +671,8 @@ describe('formatAgentReview', () => {
         const out = formatAgentReview(makeResponse({ missingContext: ['src/db.ts', 'src/user.ts'] }));
         expect(out).toContain('call `review_agent` again with');
         expect(out).toContain('relatedPaths: ["src/db.ts", "src/user.ts"]');
+        expect(out).toContain('This counts as one more review.');
+        expect(out).not.toContain('quota');
     });
 
     it('renders the review count footer', () => {
@@ -613,5 +706,31 @@ describe('formatAgentReview', () => {
         expect(out).toMatch(/Blocker\s+\S+\s+\d+%\s+1\/4/);
         expect(out).toMatch(/Warning\s+\S+\s+\d+%\s+2\/4/);
         expect(out).toMatch(/Nit\s+\S+\s+\d+%\s+1\/4/);
+    });
+});
+
+describe('errorStructuredContent', () => {
+    it('returns the status and the code', () => {
+        expect(errorStructuredContent({ status: 429, data: { code: 'MAX_REVIEW_LIMIT_REACHED', limit: 5, message: 'x' } }))
+            .toEqual({ status: 429, code: 'MAX_REVIEW_LIMIT_REACHED' });
+    });
+    it('returns only the field that is present', () => {
+        expect(errorStructuredContent({ status: 500 })).toEqual({ status: 500 });
+        expect(errorStructuredContent({ data: { code: 'SOME_CODE' } })).toEqual({ code: 'SOME_CODE' });
+    });
+    it('returns undefined when neither is present or usable', () => {
+        expect(errorStructuredContent(new Error('x'))).toBeUndefined();
+        expect(errorStructuredContent(null)).toBeUndefined();
+        expect(errorStructuredContent({ status: '402', data: { code: 'has spaces\x1b[31m' } })).toBeUndefined();
+    });
+});
+
+describe('isBalanceTooLowError', () => {
+    it('is true only for the balance-too-low code', () => {
+        expect(isBalanceTooLowError({ status: 402, data: { code: 'REVIEW_BALANCE_TOO_LOW' } })).toBe(true);
+        expect(isBalanceTooLowError({ status: 402, data: { error: 'x' } })).toBe(false);
+        expect(isBalanceTooLowError({ status: 429, data: { code: 'MAX_REVIEW_LIMIT_REACHED' } })).toBe(false);
+        expect(isBalanceTooLowError(new Error('x'))).toBe(false);
+        expect(isBalanceTooLowError(null)).toBe(false);
     });
 });

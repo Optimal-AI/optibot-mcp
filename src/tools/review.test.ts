@@ -79,6 +79,8 @@ vi.mock('../lib/output.js', async (importOriginal) => {
         formatError: (...args: any[]) => mockFormatError(...args),
         hasReviewQuota: actual.hasReviewQuota,
         sanitizeServerText: actual.sanitizeServerText,
+        errorStructuredContent: actual.errorStructuredContent,
+        REVIEW_BALANCE_TOO_LOW_CODE: actual.REVIEW_BALANCE_TOO_LOW_CODE,
         sanitizeAgentReviewResponse: actual.sanitizeAgentReviewResponse,
     };
 });
@@ -388,6 +390,22 @@ describe('review tools', () => {
                 expect(result.isError).toBe(true);
             });
 
+            it('stops with the balance-too-low refusal from the context step and does not send the review', async () => {
+                const refusal = Object.assign(new Error('refused'), {
+                    status: 402,
+                    data: { code: 'REVIEW_BALANCE_TOO_LOW', topUpUrl: 'https://agents.getoptimal.ai/dashboard/organization-settings?tab=billing' },
+                });
+                mockRunScout.mockRejectedValue(refusal);
+                mockFormatError.mockReturnValue('balance text');
+
+                const result: any = await registeredTools.get('review_agent')!({}, mockExtra);
+
+                expect(mockApiSubmitAgentReview).not.toHaveBeenCalled();
+                expect(mockFormatError).toHaveBeenCalledWith(refusal);
+                expect(result.isError).toBe(true);
+                expect(result.content[0].text).toBe('balance text');
+            });
+
             it('declares the scout input and the scout meta in its schemas', () => {
                 const config = registeredToolConfigs.get('review_agent');
                 expect(config.inputSchema.scout).toBeDefined();
@@ -630,6 +648,32 @@ describe('review tools', () => {
 
             expect(result.isError).toBe(true);
             expect(result.content[0].text).toContain('too large');
+        });
+
+        it('passes the code and link of a polled balance refusal to formatError', async () => {
+            mockReadConfig.mockResolvedValue({ apiKey: 'key' });
+            mockGetRepoRoot.mockResolvedValue('/repo');
+            mockGetRepoName.mockResolvedValue('my-repo');
+            mockGetDiffHead.mockResolvedValue('diff content');
+            mockGetChangedFiles.mockResolvedValue([]);
+            mockGetFileContents.mockResolvedValue({});
+            mockApiSubmitAgentReview.mockResolvedValue({ kind: 'accepted', reviewId: 'apirev_1' });
+            mockApiGetAgentReviewResult.mockResolvedValue({
+                status: 'failed',
+                error: 'You reached the limit of reviews included in your plan.',
+                code: 'REVIEW_BALANCE_TOO_LOW',
+                topUpUrl: 'https://agents.getoptimal.ai/dashboard/organization-settings?tab=billing',
+            });
+            mockFormatError.mockReturnValue('balance text');
+
+            const result = await registeredTools.get('review_agent')!(mockExtra);
+
+            expect(result.isError).toBe(true);
+            expect(result.content[0].text).toBe('balance text');
+            expect(mockFormatError.mock.calls[0][0].data).toEqual({
+                code: 'REVIEW_BALANCE_TOO_LOW',
+                topUpUrl: 'https://agents.getoptimal.ai/dashboard/organization-settings?tab=billing',
+            });
         });
 
         it('tells the host the server stopped a long-running review', async () => {
@@ -902,6 +946,55 @@ describe('review tools', () => {
             const result = await handler({ file_path: '../../etc/passwd' }, mockExtra);
 
             expect(result.isError).toBe(true);
+        });
+    });
+
+    describe('structured error results', () => {
+        const apiError = () => Object.assign(new Error('refused'), {
+            status: 402,
+            data: { code: 'REVIEW_BALANCE_TOO_LOW', message: 'Balance is $1.20, needs $4.00', topUpUrl: 'https://agents.getoptimal.ai/x' },
+        });
+
+        beforeEach(() => {
+            mockReadConfig.mockResolvedValue({ apiKey: 'key' });
+            mockGetRepoRoot.mockResolvedValue('/repo');
+            mockGetRepoName.mockResolvedValue('my-repo');
+            mockGetDiffHead.mockResolvedValue('diff');
+            mockGetDiffBranch.mockResolvedValue('diff');
+            mockCheckMergeConflicts.mockResolvedValue(false);
+            mockDetectBaseBranch.mockResolvedValue('origin/main');
+            mockReadDiffFile.mockResolvedValue('patch');
+            mockGetChangedFiles.mockResolvedValue([]);
+            mockGetFileContents.mockResolvedValue({});
+            mockApiReview.mockRejectedValue(apiError());
+            mockFormatError.mockReturnValue('error text');
+        });
+
+        for (const [name, args] of [
+            ['review_local_changes', []],
+            ['review_branch', [{}]],
+            ['review_diff_file', [{ file_path: 'a.patch' }]],
+        ] as const) {
+            it(`${name} returns only the status and code beside the text`, async () => {
+                const result: any = await registeredTools.get(name)!(...args, mockExtra);
+                expect(result.isError).toBe(true);
+                expect(result.content[0].text).toBe('error text');
+                expect(result.structuredContent).toEqual({ status: 402, code: 'REVIEW_BALANCE_TOO_LOW' });
+            });
+
+            it(`${name} omits structuredContent when the error has neither field`, async () => {
+                mockApiReview.mockRejectedValue(new Error('network down'));
+                const result: any = await registeredTools.get(name)!(...args, mockExtra);
+                expect(result.isError).toBe(true);
+                expect(result.structuredContent).toBeUndefined();
+            });
+        }
+
+        it('review_agent keeps a text-only error because its output schema would reject the fields', async () => {
+            mockApiSubmitAgentReview.mockRejectedValue(apiError());
+            const result: any = await registeredTools.get('review_agent')!({}, mockExtra);
+            expect(result.isError).toBe(true);
+            expect(result.structuredContent).toBeUndefined();
         });
     });
 

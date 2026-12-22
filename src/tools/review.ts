@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { readConfig } from '../lib/config.js';
 import * as git from '../lib/git.js';
 import { ApiClient } from '../lib/api.js';
-import { formatReview, formatAgentReview, formatError, hasReviewQuota, sanitizeServerText, sanitizeAgentReviewResponse } from '../lib/output.js';
+import { formatReview, formatAgentReview, formatError, errorStructuredContent, hasReviewQuota, sanitizeServerText, sanitizeAgentReviewResponse, REVIEW_BALANCE_TOO_LOW_CODE } from '../lib/output.js';
 import { ReviewProgressService, ReviewProgressEvent } from '../lib/reviewProgress.js';
 import { safeSendLog, ToolExtraLike } from '../lib/notify.js';
 import { waitForAgentReviewResult } from '../lib/agentReviewPolling.js';
@@ -91,6 +91,13 @@ export async function runAgentReview(
         return result.result;
     }
 
+    if (result.code === REVIEW_BALANCE_TOO_LOW_CODE) {
+        // A retried attempt refused for a low balance: the same refusal as the
+        // submit-time 402, so formatError shows the same message and link.
+        throw Object.assign(new Error('Review not started.'), {
+            data: { code: result.code, topUpUrl: result.topUpUrl },
+        });
+    }
     if (result.errorType === 'context_window_exceeded') {
         throw new Error('The diff is too large for agent review mode. Review a smaller set of changes, or use the full review tools, which handle larger diffs.');
     }
@@ -207,7 +214,12 @@ export function registerReviewTools(server: McpServer): void {
                     progressService.endSession();
                 }
             } catch (err) {
-                return { content: [{ type: 'text' as const, text: formatError(err) }], isError: true };
+                const structured = errorStructuredContent(err);
+                return {
+                    content: [{ type: 'text' as const, text: formatError(err) }],
+                    ...(structured ? { structuredContent: structured } : {}),
+                    isError: true,
+                };
             }
         }
     );
@@ -432,7 +444,12 @@ export function registerReviewTools(server: McpServer): void {
                     progressService.endSession();
                 }
             } catch (err) {
-                return { content: [{ type: 'text' as const, text: formatError(err) }], isError: true };
+                const structured = errorStructuredContent(err);
+                return {
+                    content: [{ type: 'text' as const, text: formatError(err) }],
+                    ...(structured ? { structuredContent: structured } : {}),
+                    isError: true,
+                };
             }
         }
     );
@@ -466,7 +483,12 @@ export function registerReviewTools(server: McpServer): void {
                     progressService.endSession();
                 }
             } catch (err) {
-                return { content: [{ type: 'text' as const, text: formatError(err) }], isError: true };
+                const structured = errorStructuredContent(err);
+                return {
+                    content: [{ type: 'text' as const, text: formatError(err) }],
+                    ...(structured ? { structuredContent: structured } : {}),
+                    isError: true,
+                };
             }
         }
     );

@@ -151,7 +151,7 @@ export type AgentReviewErrorType = 'context_window_exceeded' | 'timeout';
 export type AgentReviewResultResponse =
     | { status: 'pending' }
     | { status: 'not_found' }
-    | { status: 'failed'; error?: string; errorType?: AgentReviewErrorType | string }
+    | { status: 'failed'; error?: string; errorType?: AgentReviewErrorType | string; code?: string; topUpUrl?: string }
     | { status: 'done'; result: AgentReviewResponse };
 
 export interface AgentReviewRequest {

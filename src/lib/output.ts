@@ -5,6 +5,7 @@ import {
     AgentReviewFinding,
     FindingSeverity,
 } from '../types.js';
+import { getApiBaseUrl } from './apiConfig.js';
 
 const FILE_COMMENT_REGEX = /---start-file-comment---(.+?)-\/-(\d+)-\/-(\d+)---\n([\s\S]*?)(?:\n---end-file-comment---|$)/g;
 
@@ -13,6 +14,63 @@ const CONTROL_CHARS_REGEX = /\x1b\[[0-9;]*[a-zA-Z]|\x1b\][^\x07]*\x07|[\x00-\x08
 
 export function sanitizeServerText(text: string): string {
     return text.replace(CONTROL_CHARS_REGEX, '');
+}
+
+// The backend's code for a 402 that means the organization has used the
+// reviews included in its plan and its Agent Credits balance is too low to
+// pay for this one.
+export const REVIEW_BALANCE_TOO_LOW_CODE = 'REVIEW_BALANCE_TOO_LOW';
+
+/** True when the error is the backend's balance-too-low refusal. */
+export function isBalanceTooLowError(err: unknown): boolean {
+    return (err as { data?: { code?: unknown } } | null | undefined)?.data?.code === REVIEW_BALANCE_TOO_LOW_CODE;
+}
+
+const DEFAULT_TOP_UP_URL = 'https://agents.getoptimal.ai/dashboard/organization-settings?tab=billing';
+const PRODUCT_HOST = 'agents.getoptimal.ai';
+// eslint-disable-next-line no-control-regex
+const LINK_CONTROL_CHARS_REGEX = /[\r\t\x80-\x9f]/g;
+
+/**
+ * Returns the link shown next to "Add Agent Credits". The server supplies a
+ * link, but it is shown only when it is an https link without credentials on
+ * the product host or the host of the configured API base URL. Anything else
+ * is replaced with the default billing page.
+ */
+export function resolveTopUpUrl(raw: unknown): string {
+    if (typeof raw !== 'string') return DEFAULT_TOP_UP_URL;
+    const cleaned = sanitizeServerText(raw).replace(LINK_CONTROL_CHARS_REGEX, '');
+    const allowedHosts = new Set([PRODUCT_HOST]);
+    try {
+        allowedHosts.add(new URL(getApiBaseUrl()).host);
+    } catch {
+        // An invalid configured API URL leaves only the product host allowed.
+    }
+    try {
+        const parsed = new URL(cleaned);
+        if (parsed.protocol === 'https:' && allowedHosts.has(parsed.host) && !parsed.username && !parsed.password) {
+            const url = parsed.toString();
+            // A Markdown-rendering host could turn these into a link with another target.
+            if (!/[[\]()`]/.test(url)) return url;
+        }
+    } catch {
+        // An unparseable link falls through to the default.
+    }
+    return DEFAULT_TOP_UP_URL;
+}
+
+/**
+ * The machine-readable part of an API error: the HTTP status and the error
+ * code, and nothing else. Returns undefined when the error carries neither, so
+ * the caller can leave structuredContent off.
+ */
+export function errorStructuredContent(error: unknown): { status?: number; code?: string } | undefined {
+    const err = error as { status?: unknown; data?: { code?: unknown } } | null | undefined;
+    const out: { status?: number; code?: string } = {};
+    if (typeof err?.status === 'number' && Number.isFinite(err.status)) out.status = err.status;
+    const code = err?.data?.code;
+    if (typeof code === 'string' && /^[A-Za-z0-9_]{1,64}$/.test(code)) out.code = code;
+    return out.status === undefined && out.code === undefined ? undefined : out;
 }
 
 export function formatResetTime(resetAt: string): string {
@@ -309,7 +367,7 @@ export function formatAgentReview(response: AgentReviewResponse): string {
         // does NOT loop on its own. The host re-calls `review_agent`, passing
         // the missing files back through the `relatedPaths` input.
         const pathsLiteral = missing.map(f => JSON.stringify(f)).join(', ');
-        lines.push(`To let the reviewer see these, call \`review_agent\` again with ${inlineCode(`relatedPaths: [${pathsLiteral}]`)}. Each re-run spends one review from your quota.`);
+        lines.push(`To let the reviewer see these, call \`review_agent\` again with ${inlineCode(`relatedPaths: [${pathsLiteral}]`)}. This counts as one more review.`);
     }
 
     if (hasReviewQuota(response.reviewCount)) {
@@ -342,6 +400,11 @@ export function formatError(error: unknown): string {
                 : `Your organization has used all ${limit} code reviews included in your trial.`
             : 'Your organization has reached its trial review limit.';
         return `Trial review limit reached. ${detail} Upgrade to keep reviewing: ${upgradeUrl}`;
+    }
+    if (code === REVIEW_BALANCE_TOO_LOW_CODE) {
+        // Keep the text in this one place.
+        const topUpUrl = resolveTopUpUrl((err?.data as { topUpUrl?: unknown }).topUpUrl);
+        return `Review not started. You reached the limit of reviews included in your plan. Add Agent Credits to continue or contact billing. ${topUpUrl}`;
     }
     if (code === 'MAX_REVIEW_LIMIT_REACHED') {
         const limit = (err?.data as { limit?: number }).limit;
