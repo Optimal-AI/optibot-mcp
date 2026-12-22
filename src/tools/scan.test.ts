@@ -31,8 +31,9 @@ vi.mock('../lib/api.js', () => ({
     },
 }));
 
-vi.mock('../lib/output.js', () => ({
+vi.mock('../lib/output.js', async (importOriginal) => ({
     sanitizeServerText: (s: string) => s,
+    resolveTopUpUrl: (await importOriginal<typeof import('../lib/output.js')>()).resolveTopUpUrl,
 }));
 
 vi.mock('../lib/jwt.js', () => ({
@@ -394,10 +395,10 @@ describe('scan tools', () => {
             mockTriggerSecurityScan.mockRejectedValue(Object.assign(new Error('402'), {
                 status: 402,
                 data: {
-                    error: 'Insufficient credits',
+                    error: 'Insufficient AI credits',
                     currentBalanceUSD: 0.05,
                     requiredUSD: 2.00,
-                    topUpUrl: 'https://example.com/top-up',
+                    topUpUrl: 'https://agents.getoptimal.ai/dashboard/organization-settings?tab=billing',
                 },
             }));
 
@@ -405,8 +406,24 @@ describe('scan tools', () => {
                 { repositoryId: 5 }, { sendNotification: () => {} },
             );
             expect(result.isError).toBe(true);
-            expect(result.content[0].text).toContain('Insufficient AI credits');
-            expect(result.content[0].text).toContain('https://example.com/top-up');
+            expect(result.content[0].text).toContain('Not enough Agent Credits to start this scan.');
+            expect(result.content[0].text).toContain('https://agents.getoptimal.ai/dashboard/organization-settings?tab=billing');
+        });
+
+        it('returns a subscription error for a 402 without a balance', async () => {
+            mockListRepositoryStats.mockResolvedValue([{ id: 5, name: 'repo-a' }]);
+            mockTriggerSecurityScan.mockRejectedValue(Object.assign(new Error('402'), {
+                status: 402,
+                data: { error: 'Organization does not have access to security scans. Please upgrade your subscription.' },
+            }));
+
+            const result = await registered.get('trigger_security_scan')!(
+                { repositoryId: 5 }, { sendNotification: () => {} },
+            );
+            expect(result.isError).toBe(true);
+            expect(result.content[0].text).toContain('Organization does not have access to security scans.');
+            expect(result.content[0].text).toContain('"kind": "subscription_required"');
+            expect(result.content[0].text).not.toContain('Agent Credits');
         });
 
         it('forwards postAsIssue when set', async () => {

@@ -5,7 +5,7 @@
  * structured data block the caller can reason about.
  */
 
-import { sanitizeServerText } from './output.js';
+import { resolveTopUpUrl, sanitizeServerText } from './output.js';
 import type { ScanErrorOptions } from '../types.js';
 
 export interface ScanErrorInfo {
@@ -27,6 +27,7 @@ export type ScanErrorKind =
     | 'invalid_request'
     | 'unauthenticated'
     | 'insufficient_credits'
+    | 'subscription_required'
     | 'forbidden'
     | 'not_found'
     | 'conflict'
@@ -44,6 +45,20 @@ interface RawApiError {
 function fmtUsd(n: unknown): string {
     if (typeof n !== 'number' || Number.isNaN(n)) return 'unknown';
     return `$${n.toFixed(2)}`;
+}
+
+// Codes the backend may put on a scan 402 body. A body without a known code is
+// told apart by its shape: only the credits refusal carries a balance.
+const SCAN_SUBSCRIPTION_CODES = new Set(['SCAN_SUBSCRIPTION_REQUIRED']);
+const SCAN_CREDITS_CODES = new Set(['SCAN_BALANCE_TOO_LOW']);
+
+function scan402Kind(data: Record<string, unknown>): 'subscription_required' | 'insufficient_credits' {
+    const code = data.code;
+    if (typeof code === 'string') {
+        if (SCAN_SUBSCRIPTION_CODES.has(code)) return 'subscription_required';
+        if (SCAN_CREDITS_CODES.has(code)) return 'insufficient_credits';
+    }
+    return 'currentBalanceUSD' in data ? 'insufficient_credits' : 'subscription_required';
 }
 
 export function mapScanError(err: unknown, options: ScanErrorOptions = {}): ScanErrorInfo {
@@ -82,18 +97,27 @@ export function mapScanError(err: unknown, options: ScanErrorOptions = {}): Scan
     if (status === 402) {
         const balance = (data as { currentBalanceUSD?: unknown }).currentBalanceUSD;
         const required = (data as { requiredUSD?: unknown }).requiredUSD;
-        const topUp = (data as { topUpUrl?: unknown }).topUpUrl;
-        const lines = [
-            'Insufficient AI credits to start this scan.',
-            `  Current balance: ${fmtUsd(balance)}`,
-            `  Required:        ${fmtUsd(required)}`,
-        ];
-        if (typeof topUp === 'string' && topUp.length > 0) {
-            lines.push(`  Top up:          ${sanitizeServerText(topUp)}`);
+        const topUp = resolveTopUpUrl((data as { topUpUrl?: unknown }).topUpUrl);
+        if (scan402Kind(data) === 'subscription_required') {
+            // The organization has no active or trialing subscription. Credits
+            // would not help, so this names neither a balance nor a price.
+            const hasServerText = typeof (data as { error?: unknown }).error === 'string' && apiMessage.trim() !== '';
+            return {
+                humanMessage: [
+                    hasServerText ? apiMessage : 'This organization has no active subscription, so it cannot start security scans.',
+                    `  Billing: ${topUp}`,
+                ].join('\n'),
+                hint: 'Ask an organization owner to start a subscription on the billing page, then try again.',
+                data: { error: apiMessage, status, kind: 'subscription_required', details: detailsBlock },
+            };
         }
+        const lines = ['Not enough Agent Credits to start this scan.'];
+        if (typeof balance === 'number') lines.push(`  Current balance: ${fmtUsd(balance)}`);
+        if (typeof required === 'number') lines.push(`  Required:        ${fmtUsd(required)}`);
+        lines.push(`  Top up:          ${topUp}`);
         return {
             humanMessage: lines.join('\n'),
-            hint: 'Scans are billed by token usage against a prepaid balance. Call `get_security_pricing` for tier costs.',
+            hint: 'Scans are billed by token usage against a prepaid Agent Credits balance. Call `get_security_pricing` for tier costs.',
             data: { error: apiMessage, status, kind: 'insufficient_credits', details: detailsBlock },
         };
     }
