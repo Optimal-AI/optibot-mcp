@@ -80,6 +80,7 @@ vi.mock('../lib/output.js', async (importOriginal) => {
         hasReviewQuota: actual.hasReviewQuota,
         sanitizeServerText: actual.sanitizeServerText,
         errorStructuredContent: actual.errorStructuredContent,
+        REVIEW_BALANCE_TOO_LOW_CODE: actual.REVIEW_BALANCE_TOO_LOW_CODE,
         sanitizeAgentReviewResponse: actual.sanitizeAgentReviewResponse,
     };
 });
@@ -647,6 +648,32 @@ describe('review tools', () => {
 
             expect(result.isError).toBe(true);
             expect(result.content[0].text).toContain('too large');
+        });
+
+        it('passes the code and link of a polled balance refusal to formatError', async () => {
+            mockReadConfig.mockResolvedValue({ apiKey: 'key' });
+            mockGetRepoRoot.mockResolvedValue('/repo');
+            mockGetRepoName.mockResolvedValue('my-repo');
+            mockGetDiffHead.mockResolvedValue('diff content');
+            mockGetChangedFiles.mockResolvedValue([]);
+            mockGetFileContents.mockResolvedValue({});
+            mockApiSubmitAgentReview.mockResolvedValue({ kind: 'accepted', reviewId: 'apirev_1' });
+            mockApiGetAgentReviewResult.mockResolvedValue({
+                status: 'failed',
+                error: 'You reached the limit of reviews included in your plan.',
+                code: 'REVIEW_BALANCE_TOO_LOW',
+                topUpUrl: 'https://agents.getoptimal.ai/dashboard/organization-settings?tab=billing',
+            });
+            mockFormatError.mockReturnValue('balance text');
+
+            const result = await registeredTools.get('review_agent')!(mockExtra);
+
+            expect(result.isError).toBe(true);
+            expect(result.content[0].text).toBe('balance text');
+            expect(mockFormatError.mock.calls[0][0].data).toEqual({
+                code: 'REVIEW_BALANCE_TOO_LOW',
+                topUpUrl: 'https://agents.getoptimal.ai/dashboard/organization-settings?tab=billing',
+            });
         });
 
         it('tells the host the server stopped a long-running review', async () => {

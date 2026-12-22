@@ -11,6 +11,7 @@
 ### Changed
 
 - `review_agent` stops when its context step is refused for a low balance, so one refused review no longer counts as two.
+- `review_agent` shows the same Agent Credits message and link when a review that was accepted and retried is then refused for a low balance.
 - Scan refusals say "Agent Credits" instead of "AI credits". A billing link the service sends is shown only when it is an https link on the Optibot host; otherwise the tools show the default billing page.
 - The missing-context resubmit line says "This counts as one more review."
 
