@@ -1,7 +1,7 @@
 import * as path from 'path';
 import type { ApiClient } from './api.js';
 import * as git from './git.js';
-import { sanitizeServerText } from './output.js';
+import { isBalanceTooLowError, sanitizeServerText } from './output.js';
 import { safeSendLog, ToolExtraLike } from './notify.js';
 import {
     AgentScoutedFile,
@@ -125,7 +125,9 @@ export interface ScoutParams {
  *
  * The scout never fails a review. No repository file list, an older backend's
  * 404, a timeout, a network or quota error, and a skipped answer all yield no
- * files, and the review runs as it would without the scout.
+ * files, and the review runs as it would without the scout. The one exception
+ * is the balance-too-low refusal: it is rethrown, because the review request
+ * would count one more review and get the same refusal.
  */
 export async function runScout(
     client: Pick<ApiClient, 'scoutAgentContext'>,
@@ -165,6 +167,8 @@ export async function runScout(
             repositoryName: params.repositoryName,
         });
     } catch (err) {
+        // Sending the review anyway would count a second review for the same refusal.
+        if (isBalanceTooLowError(err)) throw err;
         // The review still runs: the scout must never fail one.
         // AbortSignal.timeout rejects with a DOMException named TimeoutError.
         return none((err as { name?: string })?.name === 'TimeoutError' ? 'timeout' : 'unavailable');

@@ -16,6 +16,16 @@ export function sanitizeServerText(text: string): string {
     return text.replace(CONTROL_CHARS_REGEX, '');
 }
 
+// The backend's code for a 402 that means the organization has used the
+// reviews included in its plan and its Agent Credits balance is too low to
+// pay for this one.
+export const REVIEW_BALANCE_TOO_LOW_CODE = 'REVIEW_BALANCE_TOO_LOW';
+
+/** True when the error is the backend's balance-too-low refusal. */
+export function isBalanceTooLowError(err: unknown): boolean {
+    return (err as { data?: { code?: unknown } } | null | undefined)?.data?.code === REVIEW_BALANCE_TOO_LOW_CODE;
+}
+
 const DEFAULT_TOP_UP_URL = 'https://agents.getoptimal.ai/dashboard/organization-settings?tab=billing';
 const PRODUCT_HOST = 'agents.getoptimal.ai';
 // eslint-disable-next-line no-control-regex
@@ -389,7 +399,7 @@ export function formatError(error: unknown): string {
             : 'Your organization has reached its trial review limit.';
         return `Trial review limit reached. ${detail} Upgrade to keep reviewing: ${upgradeUrl}`;
     }
-    if (code === 'REVIEW_BALANCE_TOO_LOW') {
+    if (code === REVIEW_BALANCE_TOO_LOW_CODE) {
         // Keep the text in this one place.
         const topUpUrl = resolveTopUpUrl((err?.data as { topUpUrl?: unknown }).topUpUrl);
         return `Review not started. You reached the limit of reviews included in your plan. Add Agent Credits to continue or contact billing. ${topUpUrl}`;

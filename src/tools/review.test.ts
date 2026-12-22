@@ -389,6 +389,22 @@ describe('review tools', () => {
                 expect(result.isError).toBe(true);
             });
 
+            it('stops with the balance-too-low refusal from the context step and does not send the review', async () => {
+                const refusal = Object.assign(new Error('refused'), {
+                    status: 402,
+                    data: { code: 'REVIEW_BALANCE_TOO_LOW', topUpUrl: 'https://agents.getoptimal.ai/dashboard/organization-settings?tab=billing' },
+                });
+                mockRunScout.mockRejectedValue(refusal);
+                mockFormatError.mockReturnValue('balance text');
+
+                const result: any = await registeredTools.get('review_agent')!({}, mockExtra);
+
+                expect(mockApiSubmitAgentReview).not.toHaveBeenCalled();
+                expect(mockFormatError).toHaveBeenCalledWith(refusal);
+                expect(result.isError).toBe(true);
+                expect(result.content[0].text).toBe('balance text');
+            });
+
             it('declares the scout input and the scout meta in its schemas', () => {
                 const config = registeredToolConfigs.get('review_agent');
                 expect(config.inputSchema.scout).toBeDefined();

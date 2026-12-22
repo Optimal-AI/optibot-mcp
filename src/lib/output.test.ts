@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { sanitizeServerText, parseFileComments, formatReview, formatAgentReview, formatResetTime, formatError, errorStructuredContent, hasReviewQuota, sanitizeAgentReviewResponse } from './output.js';
+import { sanitizeServerText, parseFileComments, formatReview, formatAgentReview, formatResetTime, formatError, errorStructuredContent, isBalanceTooLowError, hasReviewQuota, sanitizeAgentReviewResponse } from './output.js';
 import { AgentReviewResponse, AgentReviewFinding } from '../types.js';
 
 describe('sanitizeServerText', () => {
@@ -708,5 +708,15 @@ describe('errorStructuredContent', () => {
         expect(errorStructuredContent(new Error('x'))).toBeUndefined();
         expect(errorStructuredContent(null)).toBeUndefined();
         expect(errorStructuredContent({ status: '402', data: { code: 'has spaces\x1b[31m' } })).toBeUndefined();
+    });
+});
+
+describe('isBalanceTooLowError', () => {
+    it('is true only for the balance-too-low code', () => {
+        expect(isBalanceTooLowError({ status: 402, data: { code: 'REVIEW_BALANCE_TOO_LOW' } })).toBe(true);
+        expect(isBalanceTooLowError({ status: 402, data: { error: 'x' } })).toBe(false);
+        expect(isBalanceTooLowError({ status: 429, data: { code: 'MAX_REVIEW_LIMIT_REACHED' } })).toBe(false);
+        expect(isBalanceTooLowError(new Error('x'))).toBe(false);
+        expect(isBalanceTooLowError(null)).toBe(false);
     });
 });

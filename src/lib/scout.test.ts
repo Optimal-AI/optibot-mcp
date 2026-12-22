@@ -241,6 +241,18 @@ describe('runScout', () => {
         expect(out.meta).toEqual({ durationMs: expect.any(Number), files: [], skipped: true, reason: 'unavailable' });
     });
 
+    it('rethrows the balance-too-low refusal so the review is not sent', async () => {
+        const refusal = Object.assign(new Error('refused'), { status: 402, data: { code: 'REVIEW_BALANCE_TOO_LOW' } });
+        const c = { scoutAgentContext: vi.fn().mockRejectedValue(refusal) };
+        await expect(runScout(c, { patch: LARGE, providedPaths: [] }, '/repo', budget)).rejects.toBe(refusal);
+    });
+
+    it('treats a 402 without the balance code as no files', async () => {
+        const c = { scoutAgentContext: vi.fn().mockRejectedValue(Object.assign(new Error('plan'), { status: 402, data: { error: 'x' } })) };
+        const out = await runScout(c, { patch: LARGE, providedPaths: [] }, '/repo', budget);
+        expect(out.meta).toEqual({ durationMs: expect.any(Number), files: [], skipped: true, reason: 'unavailable' });
+    });
+
     it('does not call the backend when git cannot list the tracked files', async () => {
         mockGetTrackedFiles.mockRejectedValue(new Error('not a repository'));
         const c = client({ paths: [], skipped: false });
