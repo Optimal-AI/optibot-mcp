@@ -5,7 +5,7 @@
  * structured data block the caller can reason about.
  */
 
-import { sanitizeServerText } from './output.js';
+import { clientTokenRejectionMessage, sanitizeServerText } from './output.js';
 import type { ScanErrorOptions } from '../types.js';
 
 export interface ScanErrorInfo {
@@ -73,7 +73,7 @@ export function mapScanError(err: unknown, options: ScanErrorOptions = {}): Scan
 
     if (status === 401) {
         return {
-            humanMessage: 'Authentication failed.',
+            humanMessage: clientTokenRejectionMessage(err) ?? 'Authentication failed.',
             hint: 'Call the `login` tool to re-authenticate, or check OPTIBOT_API_KEY.',
             data: { error: apiMessage, status, kind: 'unauthenticated', details: detailsBlock },
         };

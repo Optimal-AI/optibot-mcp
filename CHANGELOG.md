@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- When the service reports that the saved login expired (`TOKEN_EXPIRED`) or was issued by another Optibot server (`INVALID_CLIENT_TOKEN`), tools say to call the `login` tool again instead of suggesting an `optk_` API key problem.
+
 ## [1.7.0] - 2026-10-16
 
 ### Added

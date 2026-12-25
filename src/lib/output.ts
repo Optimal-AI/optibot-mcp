@@ -326,6 +326,24 @@ export function formatAgentReview(response: AgentReviewResponse): string {
     return lines.join('\n');
 }
 
+/**
+ * The sign-in message for a 401 the backend explains: TOKEN_EXPIRED (the
+ * 90-day login from the `login` tool ran out) or INVALID_CLIENT_TOKEN (the
+ * saved login was issued by another Optibot server). Null for any other error,
+ * which keeps its generic message.
+ */
+export function clientTokenRejectionMessage(error: unknown): string | null {
+    const err = error as { status?: unknown; data?: { code?: unknown } } | null | undefined;
+    if (err?.status !== 401) return null;
+    if (err.data?.code === 'TOKEN_EXPIRED') {
+        return 'Your Optibot login has expired. Call the `login` tool to sign in again.';
+    }
+    if (err.data?.code === 'INVALID_CLIENT_TOKEN') {
+        return 'Your saved Optibot login is not valid for this server. Call the `login` tool to sign in again.';
+    }
+    return null;
+}
+
 export function formatError(error: unknown): string {
     const err = error as any;
     const status = err?.status;
@@ -354,6 +372,11 @@ export function formatError(error: unknown): string {
                 : `Your organization has reached its limit of ${limit} code reviews.`
             : 'Your organization has reached its review limit.';
         return `Review limit reached. ${detail} Contact us to raise it: ${contactUrl}`;
+    }
+
+    const tokenRejection = clientTokenRejectionMessage(err);
+    if (tokenRejection) {
+        return tokenRejection;
     }
 
     if (status === 401) {

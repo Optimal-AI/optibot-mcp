@@ -22,6 +22,12 @@ describe('mapScanError', () => {
         expect(info.hint).toContain('login');
     });
 
+    it('maps an expired login to unauthenticated with the expiry message', () => {
+        const info = mapScanError(apiError(401, { code: 'TOKEN_EXPIRED' }));
+        expect(info.data.kind).toBe('unauthenticated');
+        expect(info.humanMessage).toContain('login has expired');
+    });
+
     it('maps 402 to insufficient_credits and surfaces balance + required', () => {
         const info = mapScanError(apiError(402, {
             error: 'Insufficient credits',
