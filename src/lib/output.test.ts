@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { sanitizeServerText, parseFileComments, formatReview, formatAgentReview, formatResetTime, formatError, hasReviewQuota, sanitizeAgentReviewResponse } from './output.js';
+import { sanitizeServerText, parseFileComments, formatReview, formatAgentReview, formatResetTime, formatError, hasReviewQuota, sanitizeAgentReviewResponse, clientTokenRejectionMessage } from './output.js';
 import { AgentReviewResponse, AgentReviewFinding } from '../types.js';
 
 describe('sanitizeServerText', () => {
@@ -182,6 +182,19 @@ describe('formatError', () => {
     it('returns auth failure message for status 401', () => {
         const msg = formatError({ status: 401 });
         expect(msg).toContain('Authentication failed');
+    });
+
+    it('tells the agent to call login when the login expired', () => {
+        const msg = formatError({ status: 401, data: { code: 'TOKEN_EXPIRED' } });
+        expect(msg).toContain('Your Optibot login has expired');
+        expect(msg).toContain('`login` tool');
+        expect(msg).not.toContain('optk_');
+    });
+
+    it('tells the agent to call login when the login belongs to another server', () => {
+        const msg = formatError({ status: 401, data: { code: 'INVALID_CLIENT_TOKEN' } });
+        expect(msg).toContain('not valid for this server');
+        expect(msg).not.toContain('optk_');
     });
 
     it('returns rate limit message for status 429', () => {
@@ -613,5 +626,13 @@ describe('formatAgentReview', () => {
         expect(out).toMatch(/Blocker\s+\S+\s+\d+%\s+1\/4/);
         expect(out).toMatch(/Warning\s+\S+\s+\d+%\s+2\/4/);
         expect(out).toMatch(/Nit\s+\S+\s+\d+%\s+1\/4/);
+    });
+});
+
+describe('clientTokenRejectionMessage', () => {
+    it('is null for a 401 without a token code and for other statuses', () => {
+        expect(clientTokenRejectionMessage({ status: 401, data: { code: 'UNAUTHORIZED' } })).toBeNull();
+        expect(clientTokenRejectionMessage({ status: 403, data: { code: 'TOKEN_EXPIRED' } })).toBeNull();
+        expect(clientTokenRejectionMessage(undefined)).toBeNull();
     });
 });
