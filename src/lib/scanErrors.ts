@@ -72,9 +72,11 @@ export function mapScanError(err: unknown, options: ScanErrorOptions = {}): Scan
     }
 
     if (status === 401) {
+        // An expired or other-server login already says to call `login`; the API-key hint would mislead.
+        const tokenRejection = clientTokenRejectionMessage(err);
         return {
-            humanMessage: clientTokenRejectionMessage(err) ?? 'Authentication failed.',
-            hint: 'Call the `login` tool to re-authenticate, or check OPTIBOT_API_KEY.',
+            humanMessage: tokenRejection ?? 'Authentication failed.',
+            hint: tokenRejection ? '' : 'Call the `login` tool to re-authenticate, or check OPTIBOT_API_KEY.',
             data: { error: apiMessage, status, kind: 'unauthenticated', details: detailsBlock },
         };
     }
