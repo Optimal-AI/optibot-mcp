@@ -29,6 +29,13 @@ describe('mapScanError', () => {
         expect(info.hint).not.toContain('OPTIBOT_API_KEY');
     });
 
+    it('maps a login from another server to unauthenticated with no API-key hint', () => {
+        const info = mapScanError(apiError(401, { code: 'INVALID_CLIENT_TOKEN' }));
+        expect(info.data.kind).toBe('unauthenticated');
+        expect(info.humanMessage).toContain('not valid for this server');
+        expect(info.hint).toBe('');
+    });
+
     it('maps 402 to insufficient_credits and surfaces balance + required', () => {
         const info = mapScanError(apiError(402, {
             error: 'Insufficient credits',
